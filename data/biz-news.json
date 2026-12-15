@@ -1,0 +1,151 @@
+{
+  "bizNewsCards": [
+    {
+      "id": "biz_travel_crash",
+      "title": "TRAVEL CRASH",
+      "text": "All players pay $15 Zillion for EACH Travel Asset they own.",
+      "quantity": 1,
+      "custom": false,
+      "artMotif": "biz-crash-suitcase",
+      "effect": {
+        "type": "PAY_PER_ASSET_IN_FIXED_INDUSTRY",
+        "industry": "Travel",
+        "amount": 15
+      }
+    },
+    {
+      "id": "biz_food_crash",
+      "title": "FOOD CRASH",
+      "text": "All players pay $15 Zillion for EACH Food Asset they own.",
+      "quantity": 1,
+      "custom": false,
+      "artMotif": "biz-crash-food",
+      "effect": {
+        "type": "PAY_PER_ASSET_IN_FIXED_INDUSTRY",
+        "industry": "Food",
+        "amount": 15
+      }
+    },
+    {
+      "id": "biz_economy_slump",
+      "title": "ECONOMY SLUMP",
+      "text": "All players pay $10 Zillion for EACH Asset they own.",
+      "quantity": 1,
+      "custom": false,
+      "artMotif": "biz-slump-chart",
+      "effect": {
+        "type": "PAY_PER_ASSET_ALL",
+        "amount": 10
+      }
+    },
+    {
+      "id": "biz_sports_crash",
+      "title": "SPORTS CRASH",
+      "text": "All players pay $15 Zillion for EACH Sports Asset they own.",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-crash-trophy",
+      "effect": {
+        "type": "PAY_PER_ASSET_IN_FIXED_INDUSTRY",
+        "industry": "Sports",
+        "amount": 15
+      }
+    },
+    {
+      "id": "biz_entertainment_crash",
+      "title": "ENTERTAINMENT CRASH",
+      "text": "All players pay $15 Zillion for EACH Entertainment Asset they own.",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-crash-ticket",
+      "effect": {
+        "type": "PAY_PER_ASSET_IN_FIXED_INDUSTRY",
+        "industry": "Entertainment",
+        "amount": 15
+      }
+    },
+    {
+      "id": "biz_tech_crash",
+      "title": "TECHNOLOGY CRASH",
+      "text": "All players pay $15 Zillion for EACH Technology Asset they own.",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-crash-atom",
+      "effect": {
+        "type": "PAY_PER_ASSET_IN_FIXED_INDUSTRY",
+        "industry": "Technology",
+        "amount": 15
+      }
+    },
+    {
+      "id": "biz_antitrust_fine",
+      "title": "ANTITRUST FINE",
+      "text": "Pay $5 Zillion for each Asset in your largest industry (on a tie, choose one tied industry).",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-antitrust-gavel",
+      "effect": {
+        "type": "ANTITRUST",
+        "amount": 5
+      }
+    },
+    {
+      "id": "biz_bubble_burst",
+      "title": "BUBBLE BURST",
+      "text": "Roll the Industry Die (reroll if Biz News shows); every player with Assets in that industry pays $10 Zillion per Asset.",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-bubble-pop",
+      "effect": {
+        "type": "ROLL_INDUSTRY_DIE_THEN",
+        "thenEffect": {
+          "type": "PAY_PER_ASSET_IN_ROLLED_INDUSTRY",
+          "amount": 10
+        }
+      }
+    },
+    {
+      "id": "biz_demerger",
+      "title": "DEMERGER",
+      "text": "Roll the Industry Die (reroll if Biz News shows); every player discards one Asset in that industry (if tied, choose which).",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-demerger-split",
+      "effect": {
+        "type": "ROLL_INDUSTRY_DIE_THEN",
+        "thenEffect": {
+          "type": "DISCARD_BY_RULE",
+          "rule": "HIGHEST_VALUE"
+        }
+      }
+    },
+    {
+      "id": "biz_liquidation",
+      "title": "LIQUIDATION",
+      "text": "Roll the Industry Die (reroll if Biz News shows); the player(s) with the most Assets in that industry discard them all.",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-liquidation-stamp",
+      "effect": {
+        "type": "ROLL_INDUSTRY_DIE_THEN",
+        "thenEffect": {
+          "type": "DISCARD_BY_RULE",
+          "rule": "MOST_ASSETS_IN_INDUSTRY"
+        }
+      }
+    },
+    {
+      "id": "biz_global_recession",
+      "title": "GLOBAL RECESSION",
+      "text": "Pay $10 Zillion per industry you own an Asset in (maximum $50 Zillion).",
+      "quantity": 1,
+      "custom": true,
+      "artMotif": "biz-recession-globe",
+      "effect": {
+        "type": "GLOBAL_RECESSION",
+        "perIndustry": 10,
+        "max": 50
+      }
+    }
+  ]
+}

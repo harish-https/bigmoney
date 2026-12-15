@@ -1,0 +1,96 @@
+{
+  "meta": {
+    "gameTitle": "Big Money",
+    "currencySymbol": "$Z",
+    "currencyName": "Zillions",
+    "minPlayers": 2,
+    "maxPlayers": 5
+  },
+  "components": {
+    "totalCardsTarget": 47,
+    "goldDeckDuplicateTarget": 40
+  },
+  "bank": {
+    "totalBills": { "value": 120 },
+    "denominations": [
+      {
+        "value": 10,
+        "label": "$10Z",
+        "color": "#14532d",
+        "initialCount": 60
+      },
+      {
+        "value": 5,
+        "label": "$5Z",
+        "color": "#16a34a",
+        "initialCount": 30
+      },
+      {
+        "value": 1,
+        "label": "$1Z",
+        "color": "#86efac",
+        "initialCount": 30
+      }
+    ],
+    "payoutPolicy": {
+      "mode": "LARGEST_FIRST_AUTO_CHANGE"
+    }
+  },
+  "industries": [
+    { "id": "Sports", "label": "Sports", "color": "#dc2626", "icon": "trophy", "cardBack": "gold" },
+    { "id": "Food", "label": "Food", "color": "#16a34a", "icon": "utensils", "cardBack": "gold" },
+    { "id": "Travel", "label": "Travel", "color": "#0284c7", "icon": "suitcase", "cardBack": "gold" },
+    { "id": "Entertainment", "label": "Entertainment", "color": "#ec4899", "icon": "ticket", "cardBack": "gold" },
+    { "id": "Technology", "label": "Technology", "color": "#9333ea", "icon": "atom", "cardBack": "gold" }
+  ],
+  "industryDieFaces": [
+    "Sports",
+    "Food",
+    "Travel",
+    "Entertainment",
+    "Technology",
+    "BizNews"
+  ],
+  "turnRules": {
+    "maxNumberRolls": 3,
+    "maxPurchasesPerTurn": 1,
+    "marketSlots": 4
+  },
+  "rollPayouts": [
+    { "id": "FIVE_OF_A_KIND", "label": "5 of a Kind", "payout": 30, "rank": 8 },
+    { "id": "BIG_STRAIGHT", "label": "Big Straight (5 consecutive)", "payout": 25, "rank": 7 },
+    { "id": "FOUR_OF_A_KIND", "label": "4 of a Kind", "payout": 20, "rank": 6 },
+    { "id": "FULL_HOUSE", "label": "Full House (3 + 2)", "payout": 15, "rank": 5 },
+    { "id": "LITTLE_STRAIGHT", "label": "Little Straight (4 consecutive)", "payout": 12, "rank": 4 },
+    { "id": "THREE_OF_A_KIND", "label": "3 of a Kind", "payout": 9, "rank": 3 },
+    { "id": "TWO_PAIRS", "label": "2 Pairs", "payout": 7, "rank": 2 },
+    { "id": "ONE_PAIR", "label": "1 Pair", "payout": 5, "rank": 1 }
+  ],
+  "industryBonus": [
+    { "cards": 2, "bonus": 5 },
+    { "cards": 3, "bonus": 10 },
+    { "cards": 4, "bonus": 15 },
+    { "cards": 5, "bonus": 20 },
+    { "cards": 6, "bonus": 25 },
+    { "cards": 7, "bonus": 30 }
+  ],
+  "pendingRuleFlags": {
+    "stockCountsForCrashCards": {
+      "value": false
+    },
+    "bubbleBurstEffect": {
+      "mode": "PAY_PER_ASSET_IN_ROLLED_INDUSTRY",
+      "amount": 10
+    },
+    "demergerDiscardRule": {
+      "value": "HIGHEST_VALUE"
+    },
+    "antitrustAmountPerAsset": {
+      "value": 5
+    },
+    "globalRecessionPerIndustry": {
+      "value": 10,
+      "maxTotal": 50
+    }
+  }
+}
