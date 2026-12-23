@@ -86,13 +86,33 @@ export function Card(props: CardProps) {
       >
         {backType === 'gold' && (
           <div
-            className="pointer-events-none absolute inset-0 opacity-25"
+            className="pointer-events-none absolute inset-0 opacity-30"
             style={{
               background:
                 'repeating-conic-gradient(from 0deg, #fffbeb 0deg 15deg, transparent 15deg 30deg)',
             }}
           />
         )}
+        {backType === 'startup' && (
+          <div
+            className="pointer-events-none absolute inset-0 opacity-20"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 50% 50%, #fef08a 1px, transparent 1px), repeating-linear-gradient(45deg, rgba(254,240,138,0.25) 0 1px, transparent 1px 10px)',
+              backgroundSize: '14px 14px',
+            }}
+          />
+        )}
+        {backType === 'bizNews' && (
+          <div
+            className="pointer-events-none absolute inset-0 opacity-20"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(0deg, rgba(24,24,27,0.25) 0 1px, transparent 1px 6px)',
+            }}
+          />
+        )}
+        <div className="pointer-events-none absolute inset-1.5 rounded-lg border border-amber-200/45" />
         <span className="relative z-10 text-[9px] font-black uppercase tracking-widest opacity-80">
           {backType === 'startup'
             ? 'START-UP'
@@ -185,12 +205,12 @@ export function Card(props: CardProps) {
       transition={{ type: 'spring', stiffness: 360, damping: 24 }}
       onClick={onClick}
       style={{ transformStyle: 'preserve-3d' }}
-      className={`${sizeClass} rounded-2xl relative select-none cursor-pointer retro-card-shadow flex flex-col justify-between transition-shadow ${
+      className={`${sizeClass} royal-card-foil rounded-2xl relative select-none cursor-pointer retro-card-shadow flex flex-col justify-between transition-shadow ${
         isStock
-          ? 'bg-gradient-to-b from-[#fffdf5] to-[#fef3c7] border-[3px] border-[#b45309]'
+          ? 'bg-gradient-to-b from-[#fffdf5] to-[#fef3c7] border-[3px] border-[#b47816] ring-2 ring-amber-300/70'
           : isStartup
-            ? 'bg-[#ecfdf5] border-[3px] border-[#15803d]'
-            : 'bg-[#fdf6e3] border-[3px] border-zinc-900'
+            ? 'bg-[#ecfdf5] border-[3px] border-[#15803d] ring-1 ring-amber-400/60'
+            : 'bg-[#fdf6e3] border-[3px] border-[#926316] ring-1 ring-amber-300/65'
       } ${
         isAffordable
           ? 'ring-4 ring-emerald-400 shadow-[0_0_26px_rgba(74,222,128,0.75)]'
@@ -207,6 +227,34 @@ export function Card(props: CardProps) {
           : ''
       }`}
     >
+      {/* Thin inner gold line + ornamental corner flourishes */}
+      <div className="pointer-events-none absolute inset-[3px] rounded-[13px] border border-amber-500/45 z-10" />
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-1 w-[calc(100%-8px)] h-[calc(100%-8px)] z-10 opacity-75"
+        aria-hidden="true"
+      >
+        <path d="M2 12 V2 H12 M88 2 H98 V12 M2 88 V98 H12 M88 98 H98 V88" fill="none" stroke="#d97706" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+
+      {/* Metallic foil shimmer on hover / play / held stock */}
+      <div
+        className={`pointer-events-none absolute inset-0 overflow-hidden rounded-2xl z-10 royal-foil-sweep ${
+          isStock && inTableau ? 'stock-held-shimmer' : highlighted ? 'royal-foil-active' : ''
+        }`}
+      />
+
+      {/* Stock Certificate gold wax seal */}
+      {isStock && (
+        <div
+          className="pointer-events-none absolute bottom-1.5 right-1.5 w-5 h-5 rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-700 border border-amber-900/60 flex items-center justify-center text-[9px] font-black text-amber-950 shadow z-20"
+          aria-hidden="true"
+        >
+          ★
+        </div>
+      )}
+
       {/* Duplicate stack badge in tableau */}
       {stackCount > 1 && (
         <span className="absolute -top-2.5 -right-2.5 z-20 px-2 py-0.5 rounded-full bg-zinc-950 text-amber-300 border-2 border-amber-300 font-display text-xs shadow-lg">
@@ -233,7 +281,11 @@ export function Card(props: CardProps) {
           </div>
 
           <div className="flex items-center justify-between gap-1 mb-1">
-            <div className="w-9 h-9 rounded-full bg-pink-500 border-2 border-zinc-900 text-white flex flex-col items-center justify-center leading-none shadow-sm shrink-0">
+            <div
+              className={`w-9 h-9 rounded-full bg-pink-500 border-2 border-zinc-900 text-white flex flex-col items-center justify-center leading-none shadow-sm shrink-0 ${
+                highlighted ? 'animate-pulse ring-2 ring-amber-300' : ''
+              }`}
+            >
               <span className="text-[7px] font-black">PAY</span>
               <span className="font-display text-[10px]">${card.cost}</span>
             </div>
@@ -247,7 +299,11 @@ export function Card(props: CardProps) {
               </div>
             </div>
 
-            <div className="w-9 h-9 rounded-full bg-pink-600 border-2 border-zinc-900 text-white flex flex-col items-center justify-center leading-none shadow-sm shrink-0">
+            <div
+              className={`w-9 h-9 rounded-full bg-pink-600 border-2 border-zinc-900 text-white flex flex-col items-center justify-center leading-none shadow-sm shrink-0 ${
+                highlighted ? 'animate-pulse ring-2 ring-amber-300' : ''
+              }`}
+            >
               <span className="text-[6px] font-black">COLLECT</span>
               <span className="font-display text-[10px]">${card.income}</span>
             </div>
@@ -261,8 +317,8 @@ export function Card(props: CardProps) {
             />
           </div>
 
-          <div className="rounded-md bg-zinc-900 text-amber-200 px-1.5 py-0.5 text-[9px] font-bold text-center">
-            Discard when used · {card.industry}
+          <div className="rounded-md bg-zinc-900 text-amber-200 px-1.5 pr-6 py-0.5 text-[9px] font-bold text-center leading-tight">
+            Discard when used
           </div>
 
           {inTableau && (

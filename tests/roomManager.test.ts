@@ -51,6 +51,7 @@ describe('RoomManager, Reconnect Grace Period, Host Migration & Anti-Duplicate P
     // Host updates settings
     rm.updateSettings('sock-1', {
       assetSoldOutEndsGame: false,
+      startUpMode: 'classic_face_up',
       startingPlayerId: host.playerId,
     });
 

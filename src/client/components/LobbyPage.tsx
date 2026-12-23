@@ -13,8 +13,16 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import {
+  BASE_MAX_PLAYERS,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+} from '../../shared/constants';
 import type { GameSettings, RoomState } from '../../shared/types';
-import { AmbientBackdrop } from './AmbientBackdrop';
+import {
+  AmbientBackdrop,
+  type BackgroundQuality,
+} from './AmbientBackdrop';
 import { HowToPlayModal } from './HowToPlayModal';
 import {
   AVATAR_OPTIONS,
@@ -39,6 +47,9 @@ export function LobbyPage({
   onToggleReducedMotion,
   soundEnabled,
   onToggleSound,
+  bgQuality,
+  onCycleBgQuality,
+  onAutoDowngradeBg,
 }: {
   room: RoomState | null;
   myPlayerId: string | null;
@@ -56,6 +67,9 @@ export function LobbyPage({
   onToggleReducedMotion: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  bgQuality: BackgroundQuality;
+  onCycleBgQuality: () => void;
+  onAutoDowngradeBg: () => void;
 }) {
   const [name, setName] = useState('Harine');
   const [avatar, setAvatar] = useState<string>('diva');
@@ -116,12 +130,16 @@ export function LobbyPage({
   const canStart =
     isHost &&
     room &&
-    room.players.length >= 2 &&
+    room.players.length >= MIN_PLAYERS &&
     room.players.every((p) => p.isHost || p.ready);
 
   return (
     <div className="relative min-h-[100dvh] w-full flex flex-col items-center justify-center p-4 sm:p-6">
-      <AmbientBackdrop reducedMotion={reducedMotion} />
+      <AmbientBackdrop
+        reducedMotion={reducedMotion}
+        bgQuality={bgQuality}
+        onAutoDowngrade={onAutoDowngradeBg}
+      />
       <HowToPlayModal
         open={showGuide}
         reducedMotion={reducedMotion}
@@ -151,6 +169,14 @@ export function LobbyPage({
             title={soundEnabled ? 'Mute sound' : 'Enable sound'}
           >
             {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+          </button>
+          <button
+            type="button"
+            onClick={onCycleBgQuality}
+            title="Background effects quality (High / Low / Off)"
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-emerald-950/85 text-amber-200 border-amber-400/35 hover:bg-emerald-900 capitalize"
+          >
+            BG: {bgQuality}
           </button>
           <button
             type="button"
@@ -237,7 +263,7 @@ export function LobbyPage({
               value={name}
               maxLength={20}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Enter your name"
+              placeholder="Leave blank for seat default (e.g. Hars, Jissu)"
               className="w-full px-4 py-2.5 rounded-xl bg-[#04110b] border border-amber-400/40 text-amber-50 focus:outline-none focus:border-amber-300 mb-5"
             />
 
@@ -295,7 +321,7 @@ export function LobbyPage({
                 HOST A NEW TABLE
               </h2>
               <p className="text-sm text-emerald-100/75 mb-4">
-                2–5 players · Real-time Zillions · Retro table fun.
+                {MIN_PLAYERS}–{MAX_PLAYERS} players · Real-time Zillions · Royal casino table.
               </p>
               <button
                 type="button"
@@ -369,13 +395,20 @@ export function LobbyPage({
               </div>
             </div>
 
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h3 className="font-display text-sm text-amber-200 flex items-center gap-2">
-                <Users size={16} /> PLAYERS ({room.players.length}/5)
+                <Users size={16} /> PLAYERS ({room.players.length}/{MAX_PLAYERS})
               </h3>
-              <span className="text-xs text-emerald-200/70">
-                2–5 players required
-              </span>
+              <div className="flex items-center gap-2">
+                {room.players.length > BASE_MAX_PLAYERS && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400/20 text-amber-200 border border-amber-300/60">
+                    Custom scaling
+                  </span>
+                )}
+                <span className="text-xs text-emerald-200/70">
+                  {MIN_PLAYERS}–{MAX_PLAYERS} players required
+                </span>
+              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -447,7 +480,11 @@ export function LobbyPage({
                   type="button"
                   onClick={onStartGame}
                   disabled={!canStart}
-                  title={canStart ? 'Start game' : 'Need 2–5 ready players'}
+                  title={
+                    canStart
+                      ? 'Start game'
+                      : `Need ${MIN_PLAYERS}–${MAX_PLAYERS} ready players`
+                  }
                   className="ml-auto flex items-center gap-2 px-7 py-3.5 rounded-xl font-display text-base tracking-wider btn-gloss-gold disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Play size={18} fill="currentColor" /> START GAME
@@ -506,6 +543,25 @@ export function LobbyPage({
                 </div>
               </div>
             </label>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-emerald-200/80 mb-1">
+                Start-Up Pick Mode
+              </label>
+              <select
+                disabled={!isHost}
+                value={room.settings.startUpMode}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    startUpMode: e.target.value as 'blind_pick' | 'classic_face_up',
+                  })
+                }
+                className="w-full px-3 py-2 rounded-lg bg-[#04110b] border border-amber-400/35 text-sm text-amber-100 disabled:opacity-60"
+              >
+                <option value="blind_pick">Blind Pick (Random N Face-Down)</option>
+                <option value="classic_face_up">Classic Face-Up (Choose 1 of 5)</option>
+              </select>
+            </div>
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-emerald-200/80 mb-1">

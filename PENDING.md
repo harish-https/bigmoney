@@ -27,6 +27,14 @@ This document tracks rule details, card counts, bill splits, and placeholder val
 
 ---
 
-## 3. Custom Cards (`CARDS.md`)
+## 3. Custom Cards & Stock Default Animation Templates (`CARDS.md`)
 
 All non-verified custom Property, Stock Certificate, and Biz News cards are flagged `"custom": true` in `data/cards.json` and `data/biz-news.json`, and listed in `CARDS.md` so the owner can swap them with official card text/values as verified.
+
+### Stock Certificates Using Default Industry Animation Templates
+Verified Stocks (`Athletic Shoe Brand`, `Book Publisher`, `Record Label`) use dedicated custom animations. All other Stock Certificates use data-driven industry default animation templates (`animationKey` + `animationTheme` in `data/cards.json`) until official card details are verified:
+- **Sports (`default_sports`, `red`)**: `stock_fitness_gear` (*Fitness Gear Co.*)
+- **Food (`default_food`, `green`)**: `stock_frozen_treats` (*Frozen Treats Inc.*), `stock_gourmet_sauce` (*Gourmet Sauce Brand*)
+- **Travel (`default_travel`, `blue`)**: `stock_island_airlines` (*Island Airlines*), `stock_grand_hotel_chain` (*Grand Hotel Chain*)
+- **Entertainment (`default_entertainment`, `pink`)**: `stock_streaming_network` (*Streaming Network*)
+- **Technology (`default_technology`, `purple`)**: `stock_smartphone_maker` (*Smartphone Maker*), `stock_cloud_software` (*Cloud Software Co.*)

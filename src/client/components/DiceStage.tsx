@@ -389,12 +389,12 @@ export function DiceStage({
   }
 
   return (
-    <div className="rounded-2xl bg-[#05170f]/95 gold-border p-3 space-y-2">
-      {/* 3D WebGL Dice Canvas */}
+    <div className="rounded-2xl royal-inset p-3 space-y-2 border-2 border-amber-400/60">
+      {/* 3D WebGL Dice Cup / Mat */}
       {!reducedMotion && (
         <div
           ref={mountRef}
-          className="w-full h-[96px] rounded-xl bg-gradient-to-b from-emerald-950/85 to-black/75 border border-emerald-700/40 overflow-hidden"
+          className="w-full h-[96px] rounded-xl bg-gradient-to-b from-emerald-950/90 to-black/80 border-2 border-amber-400/50 shadow-inner overflow-hidden"
         />
       )}
 

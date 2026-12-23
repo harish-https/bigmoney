@@ -32,6 +32,9 @@ const roomManager = new RoomManager(catalog, config, db, {
   onGameEvents: (roomCode, state, events) => {
     io.to(roomCode).emit('game:update', { state, events });
   },
+  onStartupHover: (roomCode, playerId, slotIndex) => {
+    io.to(roomCode).emit('game:startupHover', { playerId, slotIndex });
+  },
   onPlayerAutoPlayed: (roomCode, playerId) => {
     io.to(roomCode).emit('room:notice', {
       message: 'A disconnected player exceeded the 60s grace period and is now auto-played.',
@@ -128,9 +131,31 @@ io.on('connection', (socket) => {
     },
   );
 
-  socket.on('room:leave', () => {
-    roomManager.leaveRoom(socket.id);
-  });
+  socket.on(
+    'room:leave',
+    (ack?: (res: { ok: boolean }) => void) => {
+      roomManager.leaveRoom(socket.id);
+      ack?.({ ok: true });
+    },
+  );
+
+  socket.on(
+    'room:updateName',
+    (
+      payload: { name: string },
+      ack?: (res: { ok: boolean; error?: string }) => void,
+    ) => {
+      try {
+        roomManager.updateName(socket.id, payload?.name ?? '');
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to update name.',
+        });
+      }
+    },
+  );
 
   socket.on(
     'room:toggleReady',
@@ -195,6 +220,13 @@ io.on('connection', (socket) => {
           error: err instanceof Error ? err.message : 'Failed to return to lobby.',
         });
       }
+    },
+  );
+
+  socket.on(
+    'game:startupHover',
+    (payload: { slotIndex: number | null } | undefined) => {
+      roomManager.handleStartupHover(socket.id, payload?.slotIndex ?? null);
     },
   );
 

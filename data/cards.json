@@ -287,7 +287,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": false,
-      "artMotif": "retro-sneaker"
+      "artMotif": "retro-sneaker",
+      "animationKey": "athletic_shoe_dash",
+      "animationTheme": "red"
     },
     {
       "id": "stock_fitness_gear",
@@ -301,7 +303,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-dumbbell"
+      "artMotif": "retro-dumbbell",
+      "animationKey": "default_sports",
+      "animationTheme": "red"
     },
     {
       "id": "stock_frozen_treats",
@@ -315,7 +319,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-icecream"
+      "artMotif": "retro-icecream",
+      "animationKey": "default_food",
+      "animationTheme": "green"
     },
     {
       "id": "stock_gourmet_sauce",
@@ -329,7 +335,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-sauce"
+      "artMotif": "retro-sauce",
+      "animationKey": "default_food",
+      "animationTheme": "green"
     },
     {
       "id": "stock_island_airlines",
@@ -343,7 +351,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-plane"
+      "artMotif": "retro-plane",
+      "animationKey": "default_travel",
+      "animationTheme": "blue"
     },
     {
       "id": "stock_grand_hotel_chain",
@@ -357,7 +367,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-hotel"
+      "artMotif": "retro-hotel",
+      "animationKey": "default_travel",
+      "animationTheme": "blue"
     },
     {
       "id": "stock_book_publisher",
@@ -371,7 +383,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": false,
-      "artMotif": "retro-books"
+      "artMotif": "retro-books",
+      "animationKey": "book_publisher_pages",
+      "animationTheme": "pink"
     },
     {
       "id": "stock_record_label",
@@ -385,7 +399,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": false,
-      "artMotif": "retro-vinyl"
+      "artMotif": "retro-vinyl",
+      "animationKey": "record_label_vinyl",
+      "animationTheme": "pink"
     },
     {
       "id": "stock_streaming_network",
@@ -399,7 +415,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-tv"
+      "artMotif": "retro-tv",
+      "animationKey": "default_entertainment",
+      "animationTheme": "pink"
     },
     {
       "id": "stock_smartphone_maker",
@@ -413,7 +431,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-phone"
+      "artMotif": "retro-phone",
+      "animationKey": "default_technology",
+      "animationTheme": "purple"
     },
     {
       "id": "stock_cloud_software",
@@ -427,7 +447,9 @@
       "discardOnPayout": true,
       "quantity": 1,
       "custom": true,
-      "artMotif": "retro-cloud"
+      "artMotif": "retro-cloud",
+      "animationKey": "default_technology",
+      "animationTheme": "purple"
     }
   ]
 }

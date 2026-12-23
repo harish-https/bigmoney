@@ -97,6 +97,34 @@ class SoundEngine {
     this.noise(0.11, 2600, 0.18, 0.08);
   }
 
+  playShuffle(): void {
+    for (let i = 0; i < 5; i++) {
+      this.noise(0.055, 1900 + i * 240, 0.2, i * 0.07);
+    }
+  }
+
+  playWhoosh(): void {
+    this.noise(0.22, 950, 0.22, 0);
+    this.tone(240, 0.2, 'sine', 0.14, 0, 520);
+  }
+
+  playStamp(): void {
+    this.tone(110, 0.12, 'triangle', 0.34, 0, 65);
+    this.noise(0.08, 700, 0.26, 0.01);
+  }
+
+  playVinylScratch(): void {
+    this.tone(420, 0.09, 'sawtooth', 0.18, 0, 740);
+    this.tone(740, 0.12, 'sawtooth', 0.16, 0.08, 310);
+    this.noise(0.1, 2800, 0.14, 0.02);
+  }
+
+  playPageFlutter(): void {
+    for (let i = 0; i < 4; i++) {
+      this.noise(0.05, 2500 + i * 350, 0.18, i * 0.06);
+    }
+  }
+
   playBillRustle(): void {
     this.noise(0.09, 2400, 0.22, 0);
     this.noise(0.08, 3000, 0.16, 0.05);

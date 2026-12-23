@@ -27,6 +27,7 @@ function defaultSettings(overrides: Partial<GameSettings> = {}): GameSettings {
   return {
     assetSoldOutEndsGame: true,
     duplicatesAllowed: true,
+    startUpMode: 'classic_face_up',
     turnTimerSeconds: null,
     soundEnabledByDefault: true,
     startingPlayerId: 'p1',

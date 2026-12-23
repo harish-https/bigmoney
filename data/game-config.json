@@ -4,7 +4,13 @@
     "currencySymbol": "$Z",
     "currencyName": "Zillions",
     "minPlayers": 2,
-    "maxPlayers": 5
+    "maxPlayers": 10,
+    "startUpModeDefault": "blind_pick"
+  },
+  "scaling": {
+    "basePlayerThreshold": 5,
+    "multiplierFormula": "N / 5",
+    "roundingRule": "LARGEST_REMAINDER"
   },
   "components": {
     "totalCardsTarget": 47,

@@ -1,4 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import {
+  getDefaultSeatName,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+} from '../shared/constants.js';
 import type {
   CardCatalog,
   GameAnimationEvent,
@@ -12,6 +17,7 @@ import {
   autoPlayStep,
   buyMarketAsset,
   chooseStartupAsset,
+  chooseStartupSlot,
   collectNumberDice,
   createGameSession,
   passBuyTurn,
@@ -51,6 +57,11 @@ export interface RoomBroadcastCallbacks {
     state: RoomState,
     events: GameAnimationEvent[],
   ) => void;
+  onStartupHover?: (
+    roomCode: string,
+    playerId: string,
+    slotIndex: number | null,
+  ) => void;
   onPlayerAutoPlayed: (roomCode: string, playerId: string) => void;
 }
 
@@ -58,6 +69,7 @@ function defaultSettings(): GameSettings {
   return {
     assetSoldOutEndsGame: true, // Custom rule, default ON
     duplicatesAllowed: true, // House rule: fill deck with extra copies, default ON
+    startUpMode: 'blind_pick', // Default blind pick
     turnTimerSeconds: null,
     soundEnabledByDefault: true,
     startingPlayerId: null,
@@ -266,12 +278,12 @@ export class RoomManager {
     if (room.status !== 'LOBBY') {
       throw new Error('Game already in progress. Use your reconnect link/token to rejoin.');
     }
-    if (room.players.length >= this.config.meta.maxPlayers) {
-      throw new Error(`Room is full (max ${this.config.meta.maxPlayers} players).`);
+    if (room.players.length >= MAX_PLAYERS) {
+      throw new Error(`Room is full (maximum ${MAX_PLAYERS} players).`);
     }
 
     const cleanName =
-      params.name.trim().slice(0, 20) || `Player ${room.players.length + 1}`;
+      params.name.trim().slice(0, 20) || getDefaultSeatName(room.players.length);
     const playerId = randomUUID();
     const reconnectToken = randomUUID();
 
@@ -439,7 +451,9 @@ export class RoomManager {
       p.seatIndex = i;
     });
     if (room.hostId === playerId) {
-      room.hostId = room.players[0].id;
+      const nextHost =
+        room.players.find((p) => p.connected) ?? room.players[0];
+      room.hostId = nextHost.id;
       room.players.forEach((p) => {
         p.isHost = p.id === room.hostId;
       });
@@ -457,7 +471,11 @@ export class RoomManager {
     const room = this.rooms.get(binding.roomCode);
     if (!room) return;
 
-    if (room.status === 'LOBBY') {
+    // If in lobby or match has ended, remove the player completely from the room
+    if (
+      room.status === 'LOBBY' ||
+      room.session?.state.phase === 'GAME_OVER'
+    ) {
       this.removePlayerFromLobby(room, binding.playerId);
       return;
     }
@@ -499,6 +517,22 @@ export class RoomManager {
     return { room, player };
   }
 
+  updateName(socketId: string, newName: string): void {
+    const { room, player } = this.getBinding(socketId);
+    if (room.status !== 'LOBBY') return;
+    const clean = newName.trim().slice(0, 20);
+    if (!clean) return;
+    player.name = clean;
+    this.db.upsertUser({
+      id: player.id,
+      displayName: clean,
+      avatar: player.avatar,
+      reconnectToken: player.reconnectToken,
+    });
+    this.persistRoom(room);
+    this.callbacks.onRoomUpdated(room.roomCode, this.toRoomState(room));
+  }
+
   toggleReady(socketId: string): void {
     const { room, player } = this.getBinding(socketId);
     if (room.status !== 'LOBBY') return;
@@ -531,6 +565,12 @@ export class RoomManager {
     if (typeof patch.duplicatesAllowed === 'boolean') {
       room.settings.duplicatesAllowed = patch.duplicatesAllowed;
     }
+    if (
+      patch.startUpMode === 'blind_pick' ||
+      patch.startUpMode === 'classic_face_up'
+    ) {
+      room.settings.startUpMode = patch.startUpMode;
+    }
     if (patch.startingPlayerId === null || typeof patch.startingPlayerId === 'string') {
       if (
         patch.startingPlayerId === null ||
@@ -552,8 +592,8 @@ export class RoomManager {
     if (room.hostId !== player.id) {
       throw new Error('Only the host can start the game.');
     }
-    if (room.players.length < this.config.meta.minPlayers) {
-      throw new Error(`Need at least ${this.config.meta.minPlayers} players to start.`);
+    if (room.players.length < MIN_PLAYERS) {
+      throw new Error(`Need at least ${MIN_PLAYERS} players to start.`);
     }
     const notReady = room.players.filter((p) => !p.isHost && !p.ready);
     if (notReady.length > 0) {
@@ -642,10 +682,41 @@ export class RoomManager {
     this.scheduleTimersForState(room);
   }
 
+  handleStartupHover(socketId: string, slotIndex: number | null): void {
+    const binding = this.socketIndex.get(socketId);
+    if (!binding) return;
+    const room = this.rooms.get(binding.roomCode);
+    if (!room || !room.session) return;
+    const { state } = room.session;
+    if (
+      state.phase !== 'SETUP_STARTUP_CHOICE' ||
+      state.startupMode !== 'blind_pick'
+    ) {
+      return;
+    }
+    const picker = state.players[state.setupPickerIndex];
+    if (!picker || picker.id !== binding.playerId) return;
+    if (
+      slotIndex !== null &&
+      (!Number.isInteger(slotIndex) ||
+        slotIndex < 0 ||
+        slotIndex >= state.startupPool.length ||
+        state.startupPool[slotIndex].picked)
+    ) {
+      return;
+    }
+    this.callbacks.onStartupHover?.(
+      room.roomCode,
+      binding.playerId,
+      slotIndex,
+    );
+  }
+
   handleAction(
     socketId: string,
     payload:
       | { type: 'CHOOSE_STARTUP'; cardId: string; actionId?: string }
+      | { type: 'CHOOSE_STARTUP_SLOT'; slotIndex: number; actionId?: string }
       | { type: 'ROLL_INITIAL'; actionId?: string }
       | { type: 'TOGGLE_KEEP_DIE'; dieIndex: number; actionId?: string }
       | { type: 'REROLL_NUMBER_DICE'; actionId?: string }
@@ -663,6 +734,8 @@ export class RoomManager {
       switch (payload.type) {
         case 'CHOOSE_STARTUP':
           return chooseStartupAsset(session, playerId, payload.cardId);
+        case 'CHOOSE_STARTUP_SLOT':
+          return chooseStartupSlot(session, playerId, payload.slotIndex);
         case 'ROLL_INITIAL':
           return rollInitialDice(session, playerId);
         case 'TOGGLE_KEEP_DIE':

@@ -13,6 +13,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { BASE_MAX_PLAYERS } from '../../shared/constants';
 import { calculateIndustryBonus } from '../../shared/rules';
 import type {
   AssetCardDefinition,
@@ -27,7 +28,10 @@ import type {
   TransactionLogEntry,
 } from '../../shared/types';
 import { soundEngine } from '../utils/sound';
-import { AmbientBackdrop } from './AmbientBackdrop';
+import {
+  AmbientBackdrop,
+  type BackgroundQuality,
+} from './AmbientBackdrop';
 import { Card } from './Card';
 import {
   BizNewsModal,
@@ -45,6 +49,14 @@ import {
   PlayerBreakdownModal,
 } from './MoneyComponents';
 import { INDUSTRY_META, IndustryIcon, RetroAvatar } from './RetroArt';
+import {
+  StartupPickStage,
+  type ActiveStartupReveal,
+} from './StartupPickStage';
+import {
+  StockAnimationStage,
+  type StockShowcaseItem,
+} from './StockAnimationStage';
 
 interface FloatingDelta {
   id: string;
@@ -62,17 +74,24 @@ type SideDrawerTab = 'charts' | 'bank' | 'feed' | null;
 
 export function GameBoardRoom({
   game,
+  roomPlayerCount,
   myPlayerId,
   isHost,
   catalog,
   config,
   lastEvents,
   eventSeq,
+  startupHover,
   reducedMotion,
   soundEnabled,
+  bgQuality,
+  onCycleBgQuality,
+  onAutoDowngradeBg,
   onToggleReducedMotion,
   onToggleSound,
   onLeaveRoom,
+  onHoverStartupSlot,
+  onChooseStartupSlot,
   onChooseStartup,
   onRollInitial,
   onToggleKeepDie,
@@ -85,17 +104,24 @@ export function GameBoardRoom({
   onBackToLobby,
 }: {
   game: GameState;
+  roomPlayerCount: number;
   myPlayerId: string;
   isHost: boolean;
   catalog: CardCatalog;
   config: GameConfigData;
   lastEvents: GameAnimationEvent[];
   eventSeq: number;
+  startupHover: { playerId: string; slotIndex: number } | null;
   reducedMotion: boolean;
   soundEnabled: boolean;
+  bgQuality: BackgroundQuality;
+  onCycleBgQuality: () => void;
+  onAutoDowngradeBg: () => void;
   onToggleReducedMotion: () => void;
   onToggleSound: () => void;
   onLeaveRoom: () => void;
+  onHoverStartupSlot: (slotIndex: number | null) => void;
+  onChooseStartupSlot: (slotIndex: number) => void;
   onChooseStartup: (cardId: string) => void;
   onRollInitial: () => void;
   onToggleKeepDie: (index: number) => void;
@@ -130,6 +156,10 @@ export function GameBoardRoom({
   );
   const [departingStocks, setDepartingStocks] = useState<
     Array<{ instanceId: string; cardId: string; income: number }>
+  >([]);
+  const [stockQueue, setStockQueue] = useState<StockShowcaseItem[]>([]);
+  const [startupRevealQueue, setStartupRevealQueue] = useState<
+    ActiveStartupReveal[]
   >([]);
   const [reshufflingDeck, setReshufflingDeck] = useState<
     'ASSET' | 'BIZ_NEWS' | null
@@ -203,13 +233,35 @@ export function GameBoardRoom({
     }
   }, [game.players]);
 
+  // Advance Start-Up reveal queue cleanly
+  useEffect(() => {
+    if (startupRevealQueue.length === 0) return;
+    const ms = startupRevealQueue[0].isLastCard ? 1450 : 1200;
+    const timer = setTimeout(() => {
+      setStartupRevealQueue((q) => q.slice(1));
+    }, ms);
+    return () => clearTimeout(timer);
+  }, [startupRevealQueue]);
+
   // Process server animation events
   useEffect(() => {
     if (eventSeq === 0 || lastEvents.length === 0) return;
 
+    const newReveals: ActiveStartupReveal[] = [];
+    const newStocks: StockShowcaseItem[] = [];
+
     for (const ev of lastEvents) {
       if (ev.type === 'STARTUP_CHOSEN') {
         soundEngine.playCardFlip();
+        soundEngine.playWhoosh();
+        const pickerPlayer = game.players.find((p) => p.id === ev.playerId);
+        newReveals.push({
+          id: `${ev.instanceId}-${Date.now()}`,
+          playerId: ev.playerId,
+          playerName: pickerPlayer?.name ?? 'Player',
+          cardId: ev.cardId,
+          isLastCard: Boolean(ev.isLastCard),
+        });
       } else if (ev.type === 'DICE_ROLLED') {
         soundEngine.playDiceRoll();
         setRollingMask(
@@ -227,6 +279,23 @@ export function GameBoardRoom({
         if (myPayout && myPayout.discardedStocks.length > 0) {
           setDepartingStocks(myPayout.discardedStocks);
           setTimeout(() => setDepartingStocks([]), 1150);
+        }
+
+        // Enqueue custom Stock Certificate animations in exact payout order (roller first, then clockwise)
+        for (const payout of ev.payouts) {
+          const owner = game.players.find((p) => p.id === payout.playerId);
+          for (const st of payout.discardedStocks) {
+            const def = catalog.byAssetId[st.cardId];
+            if (def) {
+              newStocks.push({
+                id: `${st.instanceId}-${Date.now()}`,
+                kind: 'PAYOUT_DISCARD',
+                ownerName: owner?.name ?? 'Player',
+                card: def,
+                amount: st.income,
+              });
+            }
+          }
         }
 
         if (ev.payouts.some((p) => p.paid > 0)) {
@@ -297,13 +366,31 @@ export function GameBoardRoom({
       } else if (ev.type === 'ASSET_BOUGHT') {
         soundEngine.playCardFlip();
         soundEngine.playBillRustle();
+        const def = catalog.byAssetId[ev.cardId];
+        if (def && def.cardType === 'STOCK') {
+          const buyer = game.players.find((p) => p.id === ev.playerId);
+          newStocks.push({
+            id: `buy-${ev.instanceId}-${Date.now()}`,
+            kind: 'BUY_STAMP',
+            ownerName: buyer?.name ?? 'Player',
+            card: def,
+            amount: ev.cost,
+          });
+        }
         setFlyingBillToast(`Bought for $${ev.cost}Z`);
         setTimeout(() => setFlyingBillToast(null), 1100);
       } else if (ev.type === 'GAME_ENDED') {
         soundEngine.playVictoryFanfare();
       }
     }
-  }, [eventSeq, lastEvents, catalog.byAssetId, game.players]);
+
+    if (newReveals.length > 0) {
+      setStartupRevealQueue((q) => [...q, ...newReveals]);
+    }
+    if (newStocks.length > 0) {
+      setStockQueue((q) => [...q, ...newStocks]);
+    }
+  }, [eventSeq, lastEvents, catalog.byAssetId, game.players, myPlayerId]);
 
   const handleReplayActivity = (entry: TransactionLogEntry) => {
     soundEngine.playCardFlip();
@@ -376,7 +463,9 @@ export function GameBoardRoom({
     <div className="relative min-h-[100dvh] w-full flex flex-col justify-between pb-3">
       <AmbientBackdrop
         reducedMotion={reducedMotion}
+        bgQuality={bgQuality}
         myTurnGlow={isMyTurn && game.phase !== 'GAME_OVER'}
+        onAutoDowngrade={onAutoDowngradeBg}
       />
 
       {/* Top HUD — Clean Turn Banner + Collapsible Side Drawer Buttons */}
@@ -398,6 +487,12 @@ export function GameBoardRoom({
                 {currentActor?.name ?? 'Player'} is playing
               </span>
             </div>
+          )}
+
+          {game.players.length > BASE_MAX_PLAYERS && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400/20 text-amber-200 border border-amber-300/60">
+              Custom scaling
+            </span>
           )}
 
           {remainingSeconds !== null && (
@@ -455,6 +550,15 @@ export function GameBoardRoom({
             }`}
           >
             <History size={14} /> Feed
+          </button>
+
+          <button
+            type="button"
+            onClick={onCycleBgQuality}
+            title="Background effects (High / Low / Off)"
+            className="px-2 py-1.5 rounded-lg bg-emerald-950 border border-amber-400/35 text-amber-200 text-xs font-bold hover:bg-emerald-900 capitalize"
+          >
+            BG: {bgQuality}
           </button>
 
           <button
@@ -517,8 +621,8 @@ export function GameBoardRoom({
             exit={{ opacity: 0, y: 24 }}
             className="fixed top-16 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-2 px-4 py-2 rounded-full bg-[#062216] border-2 border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.6)]"
           >
-            <Banknote denom={10} compact />
-            <Banknote denom={5} compact />
+            <Banknote denom={10} compact goldEdge />
+            <Banknote denom={5} compact goldEdge />
             <span className="font-display text-xs text-amber-200">
               {flyingBillToast}
             </span>
@@ -548,9 +652,9 @@ export function GameBoardRoom({
         )}
       </AnimatePresence>
 
-      {/* Other Players as Small Seats with Cash */}
+      {/* Other Players as Compact Gold-Ringed Seats (scrolls horizontally on mobile, wraps cleanly on desktop for 6-10 players) */}
       <section className="relative z-10 px-3 sm:px-5 pt-2.5">
-        <div className="flex flex-wrap gap-2 justify-center">
+        <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto sm:overflow-visible gap-1.5 sm:gap-2 justify-start sm:justify-center pb-1">
           {otherPlayers.map((p) => {
             const isActive = currentActor?.id === p.id;
             const flashing = redFlashPlayers.has(p.id);
@@ -561,12 +665,12 @@ export function GameBoardRoom({
                 key={p.id}
                 type="button"
                 onClick={() => setInspectPlayer(p)}
-                className={`relative flex items-center gap-2.5 rounded-2xl px-3 py-2 border-2 transition ${
+                className={`relative shrink-0 flex items-center gap-2 rounded-2xl px-2.5 py-1.5 border transition ${
                   flashing
                     ? 'bg-red-950/90 border-red-400'
                     : isActive
-                      ? 'bg-[#0d3322] border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
-                      : 'bg-[#071b12]/85 border-emerald-800/50 hover:border-amber-400/45'
+                      ? 'bg-[#0d3523] border-amber-300 ring-2 ring-amber-300/60 shadow-[0_0_24px_rgba(251,191,36,0.45)]'
+                      : 'bg-[#071b12]/90 border-amber-500/35 hover:border-amber-300/75'
                 }`}
               >
                 <AnimatePresence>
@@ -589,14 +693,22 @@ export function GameBoardRoom({
                   ))}
                 </AnimatePresence>
 
-                <RetroAvatar avatar={p.avatar} size={32} />
+                <div
+                  className={`rounded-full p-0.5 ${
+                    isActive
+                      ? 'ring-2 ring-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.75)]'
+                      : 'ring-1 ring-amber-400/50'
+                  }`}
+                >
+                  <RetroAvatar avatar={p.avatar} size={30} />
+                </div>
                 <div className="text-left">
                   <div className="text-xs font-bold text-amber-50 flex items-center gap-1">
                     {isActive && <Crown size={11} className="text-amber-300" />}
                     {p.name}
                   </div>
                   <div className="text-[10px] text-emerald-200/70">
-                    {p.assets.length} cards
+                    {p.assets.length} {p.assets.length === 1 ? 'card' : 'cards'}
                     {!p.connected && (
                       <span className="ml-1 text-red-300">
                         {p.autoPlayed ? '· Auto' : '· Away'}
@@ -606,7 +718,7 @@ export function GameBoardRoom({
                 </div>
                 <AnimatedCash
                   value={p.cash}
-                  className="font-display text-base text-amber-300 ml-1"
+                  className="font-display text-base cash-embossed ml-0.5"
                 />
               </button>
             );
@@ -614,11 +726,25 @@ export function GameBoardRoom({
         </div>
       </section>
 
-      {/* Clean Center Board: Decks + THE MARKET */}
+      {/* Clean Center Board: Royal Gold Frame + Filigree Corners + Decks + THE MARKET */}
       <main className="relative z-10 px-3 sm:px-5 my-2.5 flex-1 flex items-center justify-center">
-        <div className="w-full max-w-6xl rounded-3xl board-surface p-3.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-          {/* Decks Column */}
-          <div className="lg:col-span-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3 justify-items-center bg-black/25 rounded-2xl p-3 border border-amber-400/25">
+        <div className="relative w-full max-w-6xl rounded-3xl board-surface p-3.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center overflow-hidden">
+          {/* 4 Ornate Filigree Gold Corner Flourishes */}
+          <svg viewBox="0 0 40 40" className="pointer-events-none absolute top-1.5 left-1.5 w-7 h-7 opacity-80" aria-hidden="true">
+            <path d="M2 30 C2 12 12 2 30 2 M6 18 C6 10 10 6 18 6" fill="none" stroke="#fef08a" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <svg viewBox="0 0 40 40" className="pointer-events-none absolute top-1.5 right-1.5 w-7 h-7 opacity-80 rotate-90" aria-hidden="true">
+            <path d="M2 30 C2 12 12 2 30 2 M6 18 C6 10 10 6 18 6" fill="none" stroke="#fef08a" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <svg viewBox="0 0 40 40" className="pointer-events-none absolute bottom-1.5 left-1.5 w-7 h-7 opacity-80 -rotate-90" aria-hidden="true">
+            <path d="M2 30 C2 12 12 2 30 2 M6 18 C6 10 10 6 18 6" fill="none" stroke="#fef08a" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <svg viewBox="0 0 40 40" className="pointer-events-none absolute bottom-1.5 right-1.5 w-7 h-7 opacity-80 rotate-180" aria-hidden="true">
+            <path d="M2 30 C2 12 12 2 30 2 M6 18 C6 10 10 6 18 6" fill="none" stroke="#fef08a" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+
+          {/* Decks Column (Gold-Trimmed Inset) */}
+          <div className="lg:col-span-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3 justify-items-center royal-inset rounded-2xl p-3">
             <DeckPileView
               label="Asset Deck"
               count={game.goldDeckCount}
@@ -650,12 +776,12 @@ export function GameBoardRoom({
           </div>
 
           {/* THE MARKET (4 Face-Up Slots) */}
-          <div className="lg:col-span-8 bg-[#081d13]/95 rounded-2xl p-3.5 border border-amber-400/40">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-display text-base sm:text-lg tracking-wider gold-text">
+          <div className="lg:col-span-8 royal-inset rounded-2xl p-3.5">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-amber-400/30">
+              <h2 className="font-display text-base sm:text-lg tracking-wider px-3 py-0.5 rounded-lg royal-banner-shimmer text-emerald-950 shadow">
                 THE MARKET
               </h2>
-              <span className="text-xs font-semibold text-emerald-200/80">
+              <span className="text-xs font-semibold text-amber-100/85">
                 {isBuyStep
                   ? 'Tap a green card to buy'
                   : 'Tap any card to zoom'}
@@ -739,14 +865,16 @@ export function GameBoardRoom({
               className="flex items-center gap-3 text-left"
               title="Tap for bill breakdown"
             >
-              <RetroAvatar avatar={me.avatar} size={40} />
+              <div className="rounded-full p-0.5 ring-2 ring-amber-300/80">
+                <RetroAvatar avatar={me.avatar} size={40} />
+              </div>
               <div>
                 <div className="text-xs font-bold text-emerald-200/80">
                   {me.name} (You)
                 </div>
                 <AnimatedCash
                   value={me.cash}
-                  className="font-display text-2xl sm:text-3xl text-amber-300 leading-none"
+                  className="font-display text-2xl sm:text-3xl cash-embossed leading-none"
                 />
               </div>
               <div className="hidden sm:block ml-2 w-28">
@@ -755,7 +883,7 @@ export function GameBoardRoom({
             </button>
 
             <div className="text-xs font-bold text-amber-200/80">
-              {me.assets.length} Assets
+              {me.assets.length} {me.assets.length === 1 ? 'Asset' : 'Assets'}
             </div>
           </div>
 
@@ -909,7 +1037,8 @@ export function GameBoardRoom({
               {activeDrawer === 'bank' && (
                 <BankStackVisual
                   bank={game.bank}
-                  initialTotal={config.bank.totalBills.value}
+                  initialBank={game.initialBank}
+                  initialTotal={game.bankInitialBills}
                 />
               )}
 
@@ -935,54 +1064,34 @@ export function GameBoardRoom({
         )}
       </AnimatePresence>
 
-      {/* Start-Up Asset Choice Overlay */}
+      {/* Start-Up Asset Choice Overlay (Blind Pick or Classic Face-Up) */}
       <AnimatePresence>
-        {game.phase === 'SETUP_STARTUP_CHOICE' && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          >
-            <div className="w-full max-w-3xl rounded-3xl bg-[#092117] gold-border p-5 sm:p-6 max-h-[90dvh] overflow-y-auto">
-              <h2 className="font-display text-2xl gold-text text-center mb-1">
-                CHOOSE YOUR FREE START-UP ASSET
-              </h2>
-              <p className="text-center text-sm text-emerald-200/80 mb-5">
-                {setupPicker?.id === myPlayerId
-                  ? 'Pick 1 free Start-Up Asset ($5Z per matching Industry roll).'
-                  : `Waiting for ${setupPicker?.name ?? 'player'} to choose…`}
-              </p>
-
-              <div className="flex flex-wrap justify-center gap-3">
-                {game.availableStartupIds.map((id) => {
-                  const def = catalog.byAssetId[id];
-                  if (!def) return null;
-                  return (
-                    <div key={id} className="flex flex-col items-center gap-2">
-                      <Card
-                        variant="asset"
-                        card={def}
-                        size="md"
-                        onClick={() => setZoomedCard(def)}
-                      />
-                      {setupPicker?.id === myPlayerId && (
-                        <button
-                          type="button"
-                          onClick={() => onChooseStartup(id)}
-                          className="w-full py-2 rounded-xl font-display text-xs tracking-wider btn-gloss-gold"
-                        >
-                          CHOOSE FREE
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </motion.div>
+        {(game.phase === 'SETUP_STARTUP_CHOICE' ||
+          startupRevealQueue.length > 0) && (
+          <StartupPickStage
+            game={game}
+            myPlayerId={myPlayerId}
+            catalog={catalog}
+            hoveredSlot={startupHover}
+            activeReveal={startupRevealQueue[0] ?? null}
+            reducedMotion={reducedMotion}
+            onHoverSlot={onHoverStartupSlot}
+            onPickSlot={onChooseStartupSlot}
+            onPickClassic={onChooseStartup}
+            onZoomCard={(id) => {
+              const def = catalog.byAssetId[id];
+              if (def) setZoomedCard(def);
+            }}
+          />
         )}
       </AnimatePresence>
+
+      {/* Custom Data-Driven Stock Certificate Animations (Sequential Queue) */}
+      <StockAnimationStage
+        queue={stockQueue}
+        reducedMotion={reducedMotion}
+        onShiftQueue={() => setStockQueue((q) => q.slice(1))}
+      />
 
       {/* Biz News Tie-Break Choice Modal */}
       <AnimatePresence>
@@ -1068,9 +1177,11 @@ export function GameBoardRoom({
           standings={game.standings}
           endReason={game.endReason}
           isHost={isHost}
+          canPlayAgain={roomPlayerCount >= 2}
           reducedMotion={reducedMotion}
           onPlayAgain={onPlayAgain}
           onBackToLobby={onBackToLobby}
+          onLeaveRoom={onLeaveRoom}
         />
       )}
     </div>

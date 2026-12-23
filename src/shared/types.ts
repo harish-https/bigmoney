@@ -9,6 +9,8 @@ export type IndustryDieFace = Industry | 'BizNews';
 
 export type CardType = 'STARTUP' | 'PROPERTY' | 'STOCK';
 
+export type StartUpMode = 'blind_pick' | 'classic_face_up';
+
 export interface AssetCardDefinition {
   id: string;
   name: string;
@@ -22,6 +24,8 @@ export interface AssetCardDefinition {
   quantity: number;
   custom?: boolean;
   artMotif: string;
+  animationKey?: string;
+  animationTheme?: 'red' | 'pink' | 'green' | 'blue' | 'purple';
 }
 
 export interface AssetInstance {
@@ -149,9 +153,18 @@ export interface DiceState {
 export interface GameSettings {
   assetSoldOutEndsGame: boolean; // Custom ending, default ON
   duplicatesAllowed: boolean; // House rule: fill Asset deck with extra copies, default ON
+  startUpMode: StartUpMode; // 'blind_pick' (default) or 'classic_face_up'
   turnTimerSeconds: number | null;
   soundEnabledByDefault: boolean;
   startingPlayerId: string | null;
+}
+
+export interface StartupPoolSlot {
+  slotIndex: number;
+  picked: boolean;
+  /** Only populated AFTER picked === true; never sent while face-down! */
+  cardId?: string;
+  pickedByPlayerId?: string;
 }
 
 export interface TransactionLogEntry {
@@ -193,7 +206,15 @@ export interface WinnerStanding {
 
 export type GameAnimationEvent =
   | { type: 'SETUP_DEALT' }
-  | { type: 'STARTUP_CHOSEN'; playerId: string; cardId: string; instanceId: string }
+  | {
+      type: 'STARTUP_CHOSEN';
+      playerId: string;
+      slotIndex?: number;
+      cardId: string;
+      instanceId: string;
+      isLastCard?: boolean;
+      autoAssigned?: boolean;
+    }
   | {
       type: 'DICE_ROLLED';
       playerId: string;
@@ -282,6 +303,8 @@ export interface GameState {
   setupPickerIndex: number;
   players: PlayerState[];
   availableStartupIds: string[];
+  startupMode: StartUpMode;
+  startupPool: StartupPoolSlot[];
   market: Array<AssetInstance | null>;
   goldDeckCount: number;
   goldDiscardCount: number;
@@ -291,6 +314,9 @@ export interface GameState {
   bizNewsTopDiscardId: string | null;
   lastBizNewsCard: BizNewsCardDefinition | null;
   bank: BillStack;
+  initialBank: BillStack;
+  bankInitialBills: number;
+  scalingMultiplier: number;
   bankTotalCash: number;
   bankTotalBills: number;
   dice: DiceState;
@@ -336,6 +362,12 @@ export interface GameConfigData {
     currencyName: string;
     minPlayers: number;
     maxPlayers: number;
+    startUpModeDefault?: StartUpMode;
+  };
+  scaling?: {
+    basePlayerThreshold: number;
+    multiplierFormula: string;
+    roundingRule: 'LARGEST_REMAINDER';
   };
   components: {
     totalCardsTarget: number;

@@ -71,15 +71,19 @@ const BILL_STYLES: Record<
 export function Banknote({
   denom,
   compact = false,
+  goldEdge = false,
 }: {
   denom: BillDenomination;
   compact?: boolean;
+  goldEdge?: boolean;
 }) {
   const s = BILL_STYLES[denom];
   return (
     <div
       className={`${s.bg} ${s.border} ${s.text} border rounded-sm shadow-sm flex items-center justify-between select-none ${
         compact ? 'w-11 h-5 px-1 text-[9px]' : 'w-16 h-8 px-1.5 text-[11px]'
+      } ${
+        goldEdge ? 'ring-1 ring-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.6)]' : ''
       } font-extrabold relative overflow-hidden`}
     >
       <span className="opacity-85">$</span>
@@ -137,21 +141,23 @@ export function BanknoteFan({
 
 export function BankStackVisual({
   bank,
+  initialBank,
   initialTotal = 120,
 }: {
   bank: BillStack;
+  initialBank?: BillStack;
   initialTotal?: number;
 }) {
   const denoms: Array<{ denom: BillDenomination; max: number }> = [
-    { denom: 1, max: 30 },
-    { denom: 5, max: 30 },
-    { denom: 10, max: 60 },
+    { denom: 1, max: initialBank?.[1] ?? 30 },
+    { denom: 5, max: initialBank?.[5] ?? 30 },
+    { denom: 10, max: initialBank?.[10] ?? 60 },
   ];
   const totalBills = bank[10] + bank[5] + bank[1];
   const totalCash = bank[10] * 10 + bank[5] * 5 + bank[1];
 
   return (
-    <div className="rounded-xl bg-[#04120c]/95 border border-amber-400/45 p-3 shadow-lg">
+    <div className="rounded-xl royal-inset p-3 shadow-lg">
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-1.5">
           <span className="font-display text-xs text-amber-300">THE BANK</span>

@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { BASE_MAX_PLAYERS, MAX_PLAYERS, MIN_PLAYERS } from '../../shared/constants.js';
 import {
   billTotalCash,
   billTotalCount,
   calculateIndustryBonus,
+  cloneBills,
   emptyBills,
   evaluateNumberDice,
 } from '../../shared/rules.js';
 import type {
+  AssetCardDefinition,
   AssetInstance,
   BillStack,
   BizNewsCardDefinition,
@@ -19,6 +22,8 @@ import type {
   IndustryDieFace,
   PendingChoice,
   PlayerState,
+  StartUpMode,
+  StartupPoolSlot,
   TransactionLogEntry,
   WinnerStanding,
 } from '../../shared/types.js';
@@ -37,6 +42,8 @@ export interface EngineActionResult {
 
 export interface ServerGameSession {
   state: GameState;
+  /** Private slot-to-cardId mapping for blind Start-Up picks; NEVER sent unpicked to clients. */
+  privateStartupSlots: Array<string | null>;
   goldDeck: AssetInstance[];
   goldDiscard: AssetInstance[];
   bizNewsDeck: BizNewsCardDefinition[];
@@ -48,20 +55,83 @@ export interface ServerGameSession {
   rng: Rng;
 }
 
+export function computeScalingMultiplier(
+  playerCount: number,
+  config: GameConfigData,
+): number {
+  const threshold = config.scaling?.basePlayerThreshold ?? BASE_MAX_PLAYERS;
+  if (playerCount <= threshold) return 1;
+  return playerCount / threshold;
+}
+
+export function scaleCountsByLargestRemainder(
+  baseCounts: readonly number[],
+  multiplier: number,
+): number[] {
+  if (multiplier <= 1) return [...baseCounts];
+  const baseTotal = baseCounts.reduce((sum, count) => sum + count, 0);
+  const targetTotal = Math.round(baseTotal * multiplier);
+  const items = baseCounts.map((count, index) => {
+    const exact = count * multiplier;
+    const floored = Math.floor(exact);
+    return { index, floored, remainder: exact - floored };
+  });
+  const scaled = items.map((item) => item.floored);
+  const deficit = targetTotal - scaled.reduce((sum, count) => sum + count, 0);
+  const byRemainder = [...items].sort((a, b) => {
+    if (Math.abs(b.remainder - a.remainder) > 1e-12) {
+      return b.remainder - a.remainder;
+    }
+    return a.index - b.index;
+  });
+  for (let i = 0; i < deficit; i++) {
+    scaled[byRemainder[i % byRemainder.length].index] += 1;
+  }
+  return scaled;
+}
+
+function buildScaledBank(config: GameConfigData, multiplier: number): BillStack {
+  const bank: BillStack = { 10: 0, 5: 0, 1: 0 };
+  for (const denom of config.bank.denominations) {
+    bank[denom.value] =
+      multiplier <= 1
+        ? denom.initialCount
+        : Math.round(denom.initialCount * multiplier);
+  }
+  return bank;
+}
+
+/**
+ * Generates an N-card Start-Up pool (N = playerCount, 2..10) where each card's
+ * industry is drawn independently at random from the 5 Start-Up Assets. Repeats allowed.
+ */
+export function buildBlindStartupPool(
+  playerCount: number,
+  startupAssets: readonly AssetCardDefinition[],
+  rng: Rng,
+): string[] {
+  if (playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
+    throw new Error(
+      `Start-Up pool requires ${MIN_PLAYERS}-${MAX_PLAYERS} players, got ${playerCount}.`,
+    );
+  }
+  if (startupAssets.length === 0) {
+    throw new Error('No Start-Up Assets configured.');
+  }
+  const pool: string[] = [];
+  for (let i = 0; i < playerCount; i++) {
+    const picked = startupAssets[rng.nextInt(0, startupAssets.length - 1)];
+    pool.push(picked.id);
+  }
+  return pool;
+}
+
 export interface InitPlayerInput {
   id: string;
   name: string;
   avatar: string;
   seatIndex: number;
   connected?: boolean;
-}
-
-function buildInitialBank(config: GameConfigData): BillStack {
-  const bank: BillStack = { 10: 0, 5: 0, 1: 0 };
-  for (const denom of config.bank.denominations) {
-    bank[denom.value] = denom.initialCount;
-  }
-  return bank;
 }
 
 function appendLog(
@@ -252,8 +322,17 @@ function endGame(
 }
 
 function refreshTurnDeadline(session: ServerGameSession): void {
+  if (session.state.phase === 'GAME_OVER') {
+    session.state.turnDeadlineAt = null;
+    return;
+  }
+  // Connected players have no timer during Start-Up selection
+  if (session.state.phase === 'SETUP_STARTUP_CHOICE') {
+    session.state.turnDeadlineAt = null;
+    return;
+  }
   const sec = session.state.settings.turnTimerSeconds;
-  if (sec && sec > 0 && session.state.phase !== 'GAME_OVER') {
+  if (sec && sec > 0) {
     session.state.turnDeadlineAt = Date.now() + sec * 1000;
   } else {
     session.state.turnDeadlineAt = null;
@@ -272,9 +351,9 @@ export function createGameSession(params: {
   const { roomCode, players, settings, catalog, config } = params;
   const rng = params.rng ?? cryptoRng;
 
-  if (players.length < config.meta.minPlayers || players.length > config.meta.maxPlayers) {
+  if (players.length < MIN_PLAYERS || players.length > MAX_PLAYERS) {
     throw new Error(
-      `Big Money requires ${config.meta.minPlayers}-${config.meta.maxPlayers} players.`,
+      `Big Money requires ${MIN_PLAYERS}-${MAX_PLAYERS} players.`,
     );
   }
 
@@ -302,52 +381,82 @@ export function createGameSession(params: {
     startIndex = rng.nextInt(0, playerStates.length - 1);
   }
 
-  // Build gold deck (with optional "Duplicates allowed" house rule to fill the deck)
-  const goldInstances: AssetInstance[] = [];
-  for (const def of catalog.goldAssets) {
-    const qty = Math.max(1, def.quantity ?? 1);
-    for (let i = 0; i < qty; i++) {
-      goldInstances.push({
-        instanceId: randomUUID(),
-        cardId: def.id,
-      });
-    }
-  }
+  const multiplier = computeScalingMultiplier(playerStates.length, config);
+
+  // Build gold deck from base JSON + optional duplicatesAllowed, then scale by M with largest-remainder
+  const baseGoldCounts = catalog.goldAssets.map((def) =>
+    Math.max(1, def.quantity ?? 1),
+  );
   if (settings.duplicatesAllowed && catalog.goldAssets.length > 0) {
-    const targetCount = Math.max(
-      goldInstances.length,
+    const targetBase = Math.max(
+      baseGoldCounts.reduce((s, c) => s + c, 0),
       config.components.goldDeckDuplicateTarget ?? 40,
     );
     let extraIdx = 0;
-    while (goldInstances.length < targetCount) {
-      const def = catalog.goldAssets[extraIdx % catalog.goldAssets.length];
+    while (baseGoldCounts.reduce((s, c) => s + c, 0) < targetBase) {
+      baseGoldCounts[extraIdx % baseGoldCounts.length] += 1;
+      extraIdx += 1;
+    }
+  }
+  const scaledGoldCounts = scaleCountsByLargestRemainder(
+    baseGoldCounts,
+    multiplier,
+  );
+  const goldInstances: AssetInstance[] = [];
+  catalog.goldAssets.forEach((def, idx) => {
+    for (let c = 0; c < scaledGoldCounts[idx]; c++) {
       goldInstances.push({
         instanceId: randomUUID(),
         cardId: def.id,
       });
-      extraIdx += 1;
     }
-  }
+  });
+  const totalAssetDeckSize = goldInstances.length;
   const shuffledGold = shuffleArray(goldInstances, rng);
 
-  // Deal 4 Market slots
+  // Deal 4 Market slots (Market stays 4 cards)
   const market: Array<AssetInstance | null> = [null, null, null, null];
   for (let i = 0; i < 4; i++) {
     market[i] = shuffledGold.pop() ?? null;
   }
 
-  // Build Biz News deck
+  // Build Biz News deck from base JSON, scaled by M with largest-remainder
+  const baseBizCounts = catalog.bizNewsCards.map((bn) =>
+    Math.max(1, bn.quantity ?? 1),
+  );
+  const scaledBizCounts = scaleCountsByLargestRemainder(
+    baseBizCounts,
+    multiplier,
+  );
   const bizInstances: BizNewsCardDefinition[] = [];
-  for (const bn of catalog.bizNewsCards) {
-    const qty = Math.max(1, bn.quantity ?? 1);
-    for (let i = 0; i < qty; i++) {
+  catalog.bizNewsCards.forEach((bn, idx) => {
+    for (let c = 0; c < scaledBizCounts[idx]; c++) {
       bizInstances.push(bn);
     }
-  }
+  });
+  const totalBizDeckSize = bizInstances.length;
   const shuffledBiz = shuffleArray(bizInstances, rng);
 
-  const bank = buildInitialBank(config);
+  const bank = buildScaledBank(config, multiplier);
+  const initialBank = cloneBills(bank);
+  const bankInitialBills = billTotalCount(initialBank);
   const gameId = params.gameId ?? randomUUID();
+
+  const startUpMode: StartUpMode =
+    settings.startUpMode ?? config.meta.startUpModeDefault ?? 'blind_pick';
+
+  const privateStartupSlots: Array<string | null> =
+    startUpMode === 'blind_pick'
+      ? buildBlindStartupPool(playerStates.length, catalog.startupAssets, rng)
+      : [];
+
+  const startupPool: StartupPoolSlot[] =
+    startUpMode === 'blind_pick'
+      ? privateStartupSlots.map((_, slotIndex) => ({
+          slotIndex,
+          picked: false,
+        }))
+      : [];
 
   const state: GameState = {
     gameId,
@@ -357,7 +466,12 @@ export function createGameSession(params: {
     activePlayerIndex: startIndex,
     setupPickerIndex: startIndex,
     players: playerStates,
-    availableStartupIds: catalog.startupAssets.map((s) => s.id),
+    availableStartupIds:
+      startUpMode === 'classic_face_up'
+        ? catalog.startupAssets.map((s) => s.id)
+        : [],
+    startupMode: startUpMode,
+    startupPool,
     market,
     goldDeckCount: shuffledGold.length,
     goldDiscardCount: 0,
@@ -367,6 +481,9 @@ export function createGameSession(params: {
     bizNewsTopDiscardId: null,
     lastBizNewsCard: null,
     bank,
+    initialBank,
+    bankInitialBills,
+    scalingMultiplier: multiplier,
     bankTotalCash: billTotalCash(bank),
     bankTotalBills: billTotalCount(bank),
     dice: {
@@ -377,7 +494,7 @@ export function createGameSession(params: {
       lastEvaluation: null,
     },
     pendingChoices: [],
-    settings: { ...settings },
+    settings: { ...settings, startUpMode },
     turnDeadlineAt: null,
     endReason: null,
     standings: null,
@@ -386,6 +503,7 @@ export function createGameSession(params: {
 
   const session: ServerGameSession = {
     state,
+    privateStartupSlots,
     goldDeck: shuffledGold,
     goldDiscard: [],
     bizNewsDeck: shuffledBiz,
@@ -406,7 +524,7 @@ export function createGameSession(params: {
     {
       type: 'GAME_START',
       actorPlayerId: playerStates[startIndex].id,
-      note: `Game started with ${playerStates.length} players. Starting player: ${playerStates[startIndex].name}. Each player chooses 1 free Start-Up Asset.`,
+      note: `Game started with ${playerStates.length} players (scale ×${multiplier.toFixed(2).replace(/\.00$/, '')}). Bank: $10Z×${initialBank[10]}, $5Z×${initialBank[5]}, $1Z×${initialBank[1]} (${bankInitialBills} bills). Asset deck: ${totalAssetDeckSize} cards. Biz News deck: ${totalBizDeckSize} cards. Starting player: ${playerStates[startIndex].name}.`,
     },
     newLogs,
   );
@@ -422,6 +540,143 @@ export function createGameSession(params: {
   };
 }
 
+function revealAndAssignStartupSlot(
+  session: ServerGameSession,
+  picker: PlayerState,
+  slotIndex: number,
+  autoAssigned: boolean,
+  isLastCard: boolean,
+  events: GameAnimationEvent[],
+  newLogs: TransactionLogEntry[],
+): void {
+  const cardId = session.privateStartupSlots[slotIndex];
+  if (!cardId) {
+    throw new Error('That Start-Up slot has already been picked.');
+  }
+  const def = session.catalog.byAssetId[cardId];
+  if (!def || def.cardType !== 'STARTUP') {
+    throw new Error('Invalid Start-Up card in slot.');
+  }
+
+  session.privateStartupSlots[slotIndex] = null;
+  const poolSlot = session.state.startupPool[slotIndex];
+  poolSlot.picked = true;
+  poolSlot.cardId = cardId;
+  poolSlot.pickedByPlayerId = picker.id;
+
+  const instanceId = randomUUID();
+  picker.assets.push({ instanceId, cardId });
+
+  events.push({
+    type: 'STARTUP_CHOSEN',
+    playerId: picker.id,
+    slotIndex,
+    cardId,
+    instanceId,
+    isLastCard,
+    autoAssigned,
+  });
+
+  appendLog(
+    session,
+    {
+      type: 'STARTUP_PICK',
+      actorPlayerId: picker.id,
+      cardId,
+      cardInstanceId: instanceId,
+      note: `${picker.name} ${autoAssigned ? 'automatically received' : 'picked'} Start-Up Asset: ${def.name} (${def.industry}).`,
+    },
+    newLogs,
+  );
+}
+
+/**
+ * Blind-pick Start-Up Asset selection by slot index.
+ * Unpicked identities remain private on the server until picked.
+ * When only 1 card remains, the last player automatically receives and reveals it.
+ */
+export function chooseStartupSlot(
+  session: ServerGameSession,
+  playerId: string,
+  slotIndex: number,
+  autoAssigned = false,
+): EngineActionResult {
+  const { state } = session;
+  if (state.phase !== 'SETUP_STARTUP_CHOICE') {
+    throw new Error('Game is not in Start-Up Asset selection phase.');
+  }
+  if (state.startupMode !== 'blind_pick') {
+    throw new Error('Room is using classic face-up Start-Up selection.');
+  }
+  const picker = state.players[state.setupPickerIndex];
+  if (!picker || picker.id !== playerId) {
+    throw new Error('It is not your turn to choose a Start-Up Asset.');
+  }
+  if (
+    !Number.isInteger(slotIndex) ||
+    slotIndex < 0 ||
+    slotIndex >= state.startupPool.length
+  ) {
+    throw new Error('Invalid Start-Up card slot index.');
+  }
+  if (state.startupPool[slotIndex].picked) {
+    throw new Error('That Start-Up card has already been picked.');
+  }
+
+  const newLogs: TransactionLogEntry[] = [];
+  const events: GameAnimationEvent[] = [];
+
+  const remainingBefore = state.startupPool.filter((s) => !s.picked);
+  revealAndAssignStartupSlot(
+    session,
+    picker,
+    slotIndex,
+    autoAssigned,
+    remainingBefore.length === 1,
+    events,
+    newLogs,
+  );
+
+  const remainingAfter = state.startupPool.filter((s) => !s.picked);
+
+  if (remainingAfter.length === 1) {
+    // Last player automatically receives the single remaining face-down card
+    const nextIdx = (state.setupPickerIndex + 1) % state.players.length;
+    const lastPicker = state.players[nextIdx];
+    const lastSlot = remainingAfter[0];
+    if (lastPicker && !lastSlot.picked && lastPicker.assets.length === 0) {
+      revealAndAssignStartupSlot(
+        session,
+        lastPicker,
+        lastSlot.slotIndex,
+        true,
+        true,
+        events,
+        newLogs,
+      );
+    }
+    state.phase = 'TURN_START';
+    state.turnNumber = 1;
+    state.setupPickerIndex = state.activePlayerIndex;
+  } else if (remainingAfter.length === 0) {
+    state.phase = 'TURN_START';
+    state.turnNumber = 1;
+    state.setupPickerIndex = state.activePlayerIndex;
+  } else {
+    state.setupPickerIndex =
+      (state.setupPickerIndex + 1) % state.players.length;
+  }
+
+  refreshTurnDeadline(session);
+  syncDerivedCounters(session);
+
+  return {
+    state: structuredClone(state),
+    events,
+    newLogs,
+  };
+}
+
 export function chooseStartupAsset(
   session: ServerGameSession,
   playerId: string,
@@ -430,6 +685,9 @@ export function chooseStartupAsset(
   const { state, catalog } = session;
   if (state.phase !== 'SETUP_STARTUP_CHOICE') {
     throw new Error('Game is not in Start-Up Asset selection phase.');
+  }
+  if (state.startupMode !== 'classic_face_up') {
+    throw new Error('Blind pick mode requires selecting a face-down slot index.');
   }
   const picker = state.players[state.setupPickerIndex];
   if (!picker || picker.id !== playerId) {
@@ -1197,8 +1455,15 @@ export function autoPlayStep(
 
   if (state.phase === 'SETUP_STARTUP_CHOICE') {
     const picker = state.players[state.setupPickerIndex];
+    if (!picker) return null;
+    if (state.startupMode === 'blind_pick') {
+      const unpicked = state.startupPool.filter((s) => !s.picked);
+      if (unpicked.length === 0) return null;
+      const chosen = unpicked[session.rng.nextInt(0, unpicked.length - 1)];
+      return chooseStartupSlot(session, picker.id, chosen.slotIndex, true);
+    }
     const firstCard = state.availableStartupIds[0];
-    if (!picker || !firstCard) return null;
+    if (!firstCard) return null;
     return chooseStartupAsset(session, picker.id, firstCard);
   }
 

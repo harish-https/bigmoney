@@ -11,9 +11,22 @@ import { IntroPage } from './components/IntroPage';
 import { LobbyPage } from './components/LobbyPage';
 import { GameBoardRoom } from './components/GameBoardRoom';
 import { soundEngine } from './utils/sound';
+import type { BackgroundQuality } from './components/AmbientBackdrop';
 
 const SESSION_STORAGE_KEY = 'big_money_reconnect_session_v1';
 const INTRO_SEEN_KEY = 'big_money_intro_seen_v1';
+const BG_QUALITY_KEY = 'big_money_bg_quality_v1';
+
+function readInitialBgQuality(): BackgroundQuality {
+  if (typeof window === 'undefined') return 'high';
+  try {
+    const saved = localStorage.getItem(BG_QUALITY_KEY);
+    if (saved === 'high' || saved === 'low' || saved === 'off') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return window.innerWidth < 768 ? 'low' : 'high';
+}
 
 interface SavedSession {
   roomCode: string;
@@ -44,6 +57,31 @@ export function App() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [bgQuality, setBgQuality] = useState<BackgroundQuality>(() =>
+    readInitialBgQuality(),
+  );
+
+  const cycleBgQuality = useCallback(() => {
+    setBgQuality((curr) => {
+      const next: BackgroundQuality =
+        curr === 'high' ? 'low' : curr === 'low' ? 'off' : 'high';
+      try {
+        localStorage.setItem(BG_QUALITY_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleAutoDowngradeBg = useCallback(() => {
+    setBgQuality('low');
+    try {
+      localStorage.setItem(BG_QUALITY_KEY, 'low');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const [room, setRoom] = useState<RoomState | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
@@ -53,6 +91,10 @@ export function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastEvents, setLastEvents] = useState<GameAnimationEvent[]>([]);
   const [eventSeq, setEventSeq] = useState(0);
+  const [startupHover, setStartupHover] = useState<{
+    playerId: string;
+    slotIndex: number;
+  } | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
 
@@ -111,6 +153,21 @@ export function App() {
         setRoom(payload.state);
         setLastEvents(payload.events);
         setEventSeq((n) => n + 1);
+        setStartupHover(null);
+      },
+    );
+
+    socket.on(
+      'game:startupHover',
+      (payload: { playerId: string; slotIndex: number | null }) => {
+        if (payload.slotIndex === null) {
+          setStartupHover(null);
+        } else {
+          setStartupHover({
+            playerId: payload.playerId,
+            slotIndex: payload.slotIndex,
+          });
+        }
       },
     );
 
@@ -227,10 +284,16 @@ export function App() {
   }, [savedSession]);
 
   const handleLeaveRoom = useCallback(() => {
-    socketRef.current?.emit('room:leave');
+    const sock = socketRef.current;
+    persistSession(null);
     setRoom(null);
     setMyPlayerId(null);
-    persistSession(null);
+    if (sock) {
+      sock.emit('room:leave', () => {
+        sock.disconnect();
+        sock.connect();
+      });
+    }
   }, []);
 
   const emitAction = useCallback(
@@ -308,17 +371,28 @@ export function App() {
           )}
           <GameBoardRoom
             game={room.game}
+            roomPlayerCount={room.players.length}
             myPlayerId={myPlayerId}
             isHost={room.hostId === myPlayerId}
             catalog={CARD_CATALOG}
             config={GAME_CONFIG}
             lastEvents={lastEvents}
             eventSeq={eventSeq}
+            startupHover={startupHover}
             reducedMotion={reducedMotion}
             soundEnabled={soundEnabled}
+            bgQuality={bgQuality}
+            onCycleBgQuality={cycleBgQuality}
+            onAutoDowngradeBg={handleAutoDowngradeBg}
             onToggleReducedMotion={() => setReducedMotion((v) => !v)}
             onToggleSound={() => setSoundEnabled((v) => !v)}
             onLeaveRoom={handleLeaveRoom}
+            onHoverStartupSlot={(slotIndex) =>
+              socketRef.current?.emit('game:startupHover', { slotIndex })
+            }
+            onChooseStartupSlot={(slotIndex) =>
+              emitAction({ type: 'CHOOSE_STARTUP_SLOT', slotIndex })
+            }
             onChooseStartup={(cardId) =>
               emitAction({ type: 'CHOOSE_STARTUP', cardId })
             }
@@ -363,6 +437,9 @@ export function App() {
             onToggleReducedMotion={() => setReducedMotion((v) => !v)}
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((v) => !v)}
+            bgQuality={bgQuality}
+            onCycleBgQuality={cycleBgQuality}
+            onAutoDowngradeBg={handleAutoDowngradeBg}
           />
         </motion.div>
       )}
