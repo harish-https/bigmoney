@@ -11,6 +11,7 @@ import type { GameSettings } from '../shared/types.js';
 const PORT = Number(process.env.PORT || 3001);
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json());
 
 const httpServer = http.createServer(app);
@@ -262,6 +263,6 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
-httpServer.listen(PORT, () => {
-  console.log(`Big Money server listening on http://localhost:${PORT}`);
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`Big Money server listening on http://0.0.0.0:${PORT}`);
 });
